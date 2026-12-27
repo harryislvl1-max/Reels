@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>大肥鱼</title>
+<meta name="claude:search" content="A WeChat-style chat page for texting with 大肥鱼 (Big Fat Fish), a lazy, teasing AI friend who answers in short Chinese messages with typing pauses. You chat, change its personality, paste sample chats for it to imitate, and see what it remembers. Grey chat screen, green and white bubbles, an orange fat fish. Also: AI companion, chatbot tester, 微信聊天机器人.">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#ededed,#111);--panel:light-dark(#fff,#1b1b1b);--bar:light-dark(#f6f6f6,#1b1b1b);--field:light-dark(#fff,#2a2a2a);
+  --ink:light-dark(#141414,#dcdcdc);--dim:light-dark(#686868,#949494);--line:light-dark(#d8d8d8,#2d2d2d);
+  --in:light-dark(#fff,#2c2c2c);--out:light-dark(#95ec69,#3eb575);--out-ink:light-dark(#0c1a06,#03140a);
+  --go:light-dark(#067d41,#2f9e63);--go-ink:#fff;--act:light-dark(#46598a,#8ea3c9);--bad:light-dark(#b3261e,#f0938c);
+  --sea:#2c8f97}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);overflow:hidden;
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei","Noto Sans SC",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;padding:0}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+#app{height:100%;display:grid;grid-template-columns:minmax(0,1fr)}
+
+#chat{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;height:100%}
+#chat header{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;height:48px;padding:0 6px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:17px;font-weight:600;text-align:center;grid-column:2}
+#open{height:44px;display:grid;place-items:center}
+#open svg{width:24px;height:24px;fill:currentColor}
+
+#log{overflow-y:auto;overscroll-behavior:contain;padding:14px 12px 18px}
+.time,.sys{margin:14px auto;max-width:30em;text-align:center;font-size:13px;color:var(--dim)}
+.sys button{color:var(--act);min-height:44px;padding:0 8px}
+.msg{display:flex;gap:10px;margin:0 0 14px}
+.msg.me{flex-direction:row-reverse}
+.face{flex:none;width:40px;height:40px;border-radius:5px;overflow:hidden}
+.face svg{display:block;width:100%;height:100%}
+.text{position:relative;max-width:min(70%,32em);padding:8px 12px;border-radius:5px;background:var(--in);white-space:pre-wrap;overflow-wrap:anywhere;font-size:17px;line-height:1.42}
+.text::before{content:"";position:absolute;top:15px;left:-4px;width:10px;height:10px;background:inherit;transform:rotate(45deg);border-radius:1px}
+.me .text{background:var(--out);color:var(--out-ink)}
+.me .text::before{left:auto;right:-4px}
+.new{animation:pop .16s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}}
+#tries{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:26px 0 0}
+#tries button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:22px;background:var(--bar);color:var(--ink);font-size:15px}
+
+#notice{margin:0;padding:10px 16px;font-size:14px;background:var(--bar);border-top:1px solid var(--line);color:var(--bad)}
+#bar{display:flex;align-items:flex-end;gap:8px;padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom,0px));background:var(--bar);border-top:1px solid var(--line)}
+#draft{flex:1;resize:none;border:0;border-radius:5px;background:var(--field);padding:9px 11px;line-height:1.45;max-height:7.5em}
+#draft:focus-visible{outline:1px solid var(--dim);outline-offset:0}
+#send{flex:none;height:42px;padding:0 17px;border-radius:5px;background:var(--go);color:var(--go-ink);font-weight:500}
+#send:disabled{background:var(--line);color:var(--dim);cursor:default}
+
+#panel{position:fixed;inset:0;z-index:2;background:var(--panel);overflow-y:auto;overscroll-behavior:contain}
+#panel:not(.open){display:none}
+#sea{position:relative;height:208px;background:var(--sea);overflow:hidden;color:#fff}
+#sea>svg{position:absolute;right:-26px;bottom:-34px;width:272px;height:272px}
+#sea div{position:absolute;left:20px;bottom:18px}
+#sea strong{display:block;font-size:32px;line-height:1.1;font-weight:700}
+#sea span{font-size:15px}
+#close{position:absolute;top:8px;left:8px;width:44px;height:44px;display:grid;place-items:center;color:#fff}
+#close svg{width:22px;height:22px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round}
+#panel form{padding:20px 20px calc(28px + env(safe-area-inset-bottom,0px));display:grid;gap:22px;max-width:560px;margin:0 auto}
+label,.head{display:block;font-weight:600;margin-bottom:6px}
+.help{margin:0 0 8px;font-size:14px;color:var(--dim)}
+#panel input,#panel textarea{width:100%;border:1px solid var(--line);border-radius:6px;background:var(--field);padding:10px 12px}
+#panel textarea{resize:vertical;line-height:1.5}
+#notes{list-style:none;margin:0;padding:0}
+#notes li{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:4px 0}
+#notes li:last-child{border-bottom:1px solid var(--line)}
+#notes span{flex:1;font-size:15px;overflow-wrap:anywhere}
+#notes button{flex:none;min-height:44px;padding:0 6px;color:var(--act);font-size:15px}
+.acts{display:flex;flex-wrap:wrap;gap:10px}
+.acts button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:6px;font-size:15px}
+#wipe{color:var(--bad)}
+.foot{margin:0;font-size:14px;color:var(--dim)}
+
+@media(min-width:960px){
+  #app{grid-template-columns:minmax(0,1fr) 380px}
+  #panel,#panel:not(.open){display:block;position:static;height:100%;border-left:1px solid var(--line)}
+  #open,#close{display:none}
+  #log{padding-inline:max(20px,calc(50% - 400px))}
+  #bar{padding-inline:max(20px,calc(50% - 400px))}
+}
+@media(prefers-reduced-motion:reduce){.new{animation:none}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="fish" viewBox="0 0 200 200">
+    <defs><clipPath id="b"><ellipse cx="112" cy="110" rx="74" ry="63"/></clipPath></defs>
+    <path fill="#d9601f" d="M50 112C34 86 18 76 8 84c-9 8 0 22 10 30C6 120-2 136 7 145c11 9 34-4 47-19z"/>
+    <path fill="#d9601f" d="M78 58c4-24 34-38 66-26-8 8-10 18-10 26z"/>
+    <ellipse cx="112" cy="110" rx="74" ry="63" fill="#ff9838"/>
+    <g clip-path="url(#b)">
+      <path fill="#ffd8a0" d="M28 142c34-22 118-26 166-6v44H28z"/>
+      <path fill="#ef7f25" d="M28 100c2 40 30 68 76 72-36 14-84 8-92-30z"/>
+      <path fill="#ffb667" d="M92 52c26-8 56 0 74 20-22-10-50-14-74-20z"/>
+    </g>
+    <path fill="#d9601f" d="M70 118c-16 2-26 14-22 24 14 6 34-2 42-16z"/>
+    <ellipse cx="93" cy="121" rx="12" ry="7" fill="#ff7a4a" opacity=".75"/>
+    <ellipse cx="172" cy="117" rx="9" ry="6" fill="#ff7a4a" opacity=".75"/>
+    <circle cx="112" cy="94" r="18" fill="#fff"/><circle cx="154" cy="92" r="16" fill="#fff"/>
+    <circle cx="117" cy="99" r="9" fill="#2a1a12"/><circle cx="158" cy="97" r="8" fill="#2a1a12"/>
+    <circle cx="120" cy="96" r="2.6" fill="#fff"/><circle cx="161" cy="94" r="2.4" fill="#fff"/>
+    <path fill="#ff9838" d="M91 95a21 21 0 0 1 42-3c-14-3-28-2-42 3zM135 91a19 19 0 0 1 38 0c-12-3-26-3-38 0z"/>
+    <path fill="none" stroke="#b84e17" stroke-width="3.4" stroke-linecap="round" d="M93 95c13-5 26-6 38-3M137 91c12-3 24-3 34 0"/>
+    <path fill="#c9481f" d="M126 124c4-7 12-6 15-2 4-4 12-4 15 3 2 8-6 14-15 14s-17-6-15-15z"/>
+    <path fill="#7c2410" d="M133 127c5-3 13-3 17 0-1 5-5 7-9 7s-7-2-8-7z"/>
+  </symbol>
+  <symbol id="me" viewBox="0 0 40 40"><rect width="40" height="40" fill="#b9bec6"/><circle cx="20" cy="16" r="7.4" fill="#fff"/><path fill="#fff" d="M6 40c0-10 6-15 14-15s14 5 14 15z"/></symbol>
+</svg>
+
+<div id="app">
+  <main id="chat">
+    <header>
+      <h1 id="title">大肥鱼</h1>
+      <button id="open" type="button" aria-label="聊天信息"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+    </header>
+    <div id="log" role="log" aria-live="polite" tabindex="0" aria-label="聊天记录"><p class="sys">正在翻聊天记录…</p></div>
+    <p id="notice" role="status" hidden></p>
+    <form id="bar">
+      <textarea id="draft" rows="1" enterkeyhint="send" autocomplete="off" aria-label="发消息" placeholder="说点什么"></textarea>
+      <button id="send" disabled>发送</button>
+    </form>
+  </main>
+
+  <aside id="panel" aria-label="聊天信息">
+    <div id="sea">
+      <svg aria-hidden="true"><use href="#fish"/></svg>
+      <button id="close" type="button" aria-label="回到聊天"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button>
+      <div><strong>大肥鱼</strong><span>有吃的叫我</span></div>
+    </div>
+    <form id="settings">
+      <div>
+        <label for="persona">性格</label>
+        <p class="help">想让它是什么样的人，直接写。改完下一句就生效。</p>
+        <textarea id="persona" rows="4"></textarea>
+      </div>
+      <div>
+        <label for="callMe">怎么叫我</label>
+        <input id="callMe" autocomplete="off" placeholder="空着也行">
+      </div>
+      <div>
+        <label for="samples">说话样本</label>
+        <p class="help">贴几段你觉得像真人的聊天，或者好笑的抖音、微博评论，它会学这个口气。先把名字和隐私删掉。</p>
+        <textarea id="samples" rows="6"></textarea>
+      </div>
+      <div>
+        <div class="head">它记住的事</div>
+        <p class="help" id="none">还没有，聊着聊着就有了。</p>
+        <ul id="notes"></ul>
+      </div>
+      <div class="acts">
+        <button id="copy" type="button">复制设定给微信版</button>
+        <button id="wipe" type="button">清空聊天记录</button>
+        <claude-comment></claude-comment><claude-share></claude-share>
+      </div>
+      <p class="foot">大肥鱼是 AI，回话用的是你自己的 Claude 额度。<span id="where">聊天记录存在你的账号里，别人看不到。</span></p>
+    </form>
+  </aside>
+</div>
+
+<script type="module">
+import { DEFAULTS, OPENING, systemPrompt, toTurns, parseReply, updateNotes, typingMs, followUpAt, settingsToText } from "./brain.js";
+{
+const $ = (id) => document.getElementById(id);
+const make = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const use = async (name) => { try { return (await window.claude?.use(name)) ?? null; } catch { return null; } };
+const within = (ms, promise) => Promise.race([promise, sleep(ms).then(() => null)]);
+
+// ---------------------------------------------------------------- what is kept
+// chat: {log, notes, notesAt, plan, cleared}. Two devices can both have the page
+// open, so copies are merged entry by entry instead of the last one winning.
+const KEEP = 400;
+let chat = { log: [], notes: [], notesAt: 0, plan: null, cleared: 0 };
+let settings = { ...DEFAULTS };
+let unsaved = false; // the opening lines are only stored once the person answers
+
+const clean = (c) => ({
+  log: (Array.isArray(c?.log) ? c.log : []).filter((m) => m && m.id && typeof m.text === "string" && Number.isFinite(m.at)),
+  notes: (Array.isArray(c?.notes) ? c.notes : []).map(String),
+  notesAt: Number(c?.notesAt) || 0,
+  plan: c?.plan ?? null,
+  cleared: Number(c?.cleared) || 0,
+});
+function merge(a, b) {
+  const cleared = Math.max(a.cleared, b.cleared);
+  const byId = new Map([...b.log, ...a.log].map((m) => [m.id, m]));
+  const log = [...byId.values()].filter((m) => m.at > cleared).sort((x, y) => x.at - y.at).slice(-KEEP);
+  const newer = a.notesAt >= b.notesAt ? a : b;
+  const plan = [a.plan, b.plan].find((p) => p && p.after === log.at(-1)?.id) ?? null;
+  return { log, notes: newer.notes, notesAt: newer.notesAt, plan, cleared };
+}
+
+// One write at a time, a burst of changes becomes one write, and nothing is
+// written before open() is called: until the stored copy has been read, a save
+// could replace a long chat with a nearly empty one.
+function writer(send, value) {
+  let isOpen = false, busy = false, wanted = false;
+  const run = async () => {
+    if (!isOpen || busy) return;
+    busy = true;
+    while (wanted) {
+      wanted = false;
+      try { await send(value()); } catch (e) { onSaveError(e); }
+    }
+    busy = false;
+  };
+  return { save() { wanted = true; run(); }, open() { if (!isOpen) { isOpen = true; run(); } } };
+}
+let chatFile = null, prefsFile = null;
+function onSaveError(e) {
+  if (e?.code === "unavailable" || e?.code === "resource_exhausted") return; // the next change saves everything again
+  $("where").textContent = "这次的聊天没存上，关掉页面就没了。";
+}
+const keep = () => { if (!unsaved) chatFile?.save(); };
+
+async function openStore() {
+  const theChat = () => structuredClone(chat), thePrefs = () => ({ ...settings });
+  const [db, uid] = await within(12_000, Promise.all([use("db"), use("user").then((u) => u?.id()).catch(() => null)])) ?? [];
+  if (db && uid) {
+    const doc = db.doc(`data/users/${uid}/chat`), prefs = db.doc(`data/users/${uid}/settings`);
+    chatFile = writer((v) => doc.set(v), theChat);
+    prefsFile = writer((v) => prefs.set(v), thePrefs);
+    prefs.onSnapshot((s) => {
+      if (s.metadata.hasPendingWrites) return;
+      if (s.exists && !settingsTimer) takeSettings(s.data());
+      if (!s.metadata.fromCache) prefsFile.open();
+    }, () => {});
+    await new Promise((done) => {
+      const slow = setTimeout(done, 10_000);
+      const end = () => { clearTimeout(slow); done(); };
+      doc.onSnapshot((s) => {
+        if (s.metadata.hasPendingWrites) return;
+        if (s.exists) {
+          const theirs = clean(s.data()), before = chat.log.length;
+          if (unsaved) { chat.log = []; unsaved = false; } // only the opening lines, never stored
+          chat = merge(chat, theirs);
+          if (before !== chat.log.length || chat.log.at(-1)?.id !== shownLast) draw();
+          drawNotes(); armPlan();
+          if (chat.log.length > theirs.log.length) keep();
+        }
+        if (!s.metadata.fromCache) { chatFile.open(); end(); }
+      }, end);
+    });
+    return;
+  }
+  // No account storage in this view: keep it on this device.
+  const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const local = (k, value) => writer(async (v) => localStorage.setItem(k, JSON.stringify(v)), value);
+  $("where").textContent = "聊天记录只存在这台设备上。";
+  takeSettings(read("dafeiyu.settings"));
+  chat = merge(chat, clean(read("dafeiyu.chat")));
+  chatFile = local("dafeiyu.chat", theChat); chatFile.open();
+  prefsFile = local("dafeiyu.settings", thePrefs); prefsFile.open();
+}
+
+// -------------------------------------------------------------------- drawing
+const EMOJI = { 微笑:"🙂",撇嘴:"😕",色:"😍",发呆:"😳",得意:"😎",流泪:"😢",害羞:"☺️",闭嘴:"🤐",睡:"😴",大哭:"😭",尴尬:"😅",发怒:"😡",调皮:"😜",呲牙:"😁",惊讶:"😲",难过:"🙁",囧:"😖",抓狂:"😫",吐:"🤮",偷笑:"🤭",愉快:"😊",白眼:"🙄",傲慢:"😤",困:"🥱",惊恐:"😱",憨笑:"😄",悠闲:"😌",咒骂:"🤬",疑问:"🤔",嘘:"🤫",晕:"😵",衰:"😣",骷髅:"💀",敲打:"🔨",再见:"👋",擦汗:"😓",抠鼻:"😪",鼓掌:"👏",坏笑:"😏",鄙视:"😒",委屈:"🥺",快哭了:"🥺",阴险:"😼",亲亲:"😘",可怜:"🥺",笑脸:"😄",生病:"😷",脸红:"😳",破涕为笑:"😂",笑哭:"😂",恐惧:"😨",失望:"😞",无语:"😑",嘿哈:"🙌",捂脸:"🤦",奸笑:"😏",机智:"🤓",皱眉:"😟",耶:"✌️",吃瓜:"🍉",加油:"💪",汗:"😓",天啊:"😱",Emm:"🤔",社会社会:"👊",旺柴:"🐶",狗头:"🐶",doge:"🐶",好的:"👌",打脸:"🤕",哇:"🤩",翻白眼:"🙄",666:"🤙",让我看看:"👀",叹气:"😮‍💨",苦涩:"🥲",裂开:"🫠",嘴唇:"💋",爱心:"❤️",心碎:"💔",拥抱:"🤗",强:"👍",弱:"👎",握手:"🤝",胜利:"✌️",抱拳:"🙏",合十:"🙏",拳头:"✊",OK:"👌",啤酒:"🍺",咖啡:"☕",蛋糕:"🎂",玫瑰:"🌹",凋谢:"🥀",菜刀:"🔪",炸弹:"💣",便便:"💩",月亮:"🌙",太阳:"☀️",庆祝:"🎉",礼物:"🎁",红包:"🧧",烟花:"🎆",猪头:"🐷" };
+const pretty = (t) => t.replace(/\[([^\[\]]{1,6})\]/g, (all, name) => EMOJI[name] ?? all);
+
+const pad = (n) => String(n).padStart(2, "0");
+function when(at) {
+  const d = new Date(at), now = new Date(), hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ago = Math.round((day(now) - day(d)) / 86400e3);
+  if (ago <= 0) return hm;
+  if (ago === 1) return `昨天 ${hm}`;
+  if (ago < 7) return `星期${"日一二三四五六"[d.getDay()]} ${hm}`;
+  return `${d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "年"}${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+}
+const log = $("log");
+let shownLast = null, shownAt = 0;
+const icon = (id) => {
+  const box = make("div", "face");
+  box.innerHTML = id === "fish"
+    ? `<svg viewBox="0 0 200 200" aria-hidden="true"><rect width="200" height="200" fill="#2c8f97"/><use href="#fish"/></svg>`
+    : `<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#me"/></svg>`;
+  return box;
+};
+function add(m, fresh) {
+  if (m.at - shownAt > 5 * 60e3) log.append(make("p", "time", when(m.at)));
+  const row = make("div", `msg ${m.who === "me" ? "me" : "fish"}${fresh ? " new" : ""}`);
+  row.append(icon(m.who === "me" ? "me" : "fish"), make("div", "text", pretty(m.text)));
+  log.append(row);
+  shownLast = m.id; shownAt = m.at;
+}
+const toEnd = () => { log.scrollTop = log.scrollHeight; };
+function draw() {
+  log.replaceChildren(make("p", "sys", "你已添加了大肥鱼，现在可以开始聊天了。"));
+  shownLast = null; shownAt = 0;
+  for (const m of chat.log) add(m);
+  if (!chat.log.some((m) => m.who === "me")) {
+    const tries = make("div"); tries.id = "tries";
+    for (const t of ["今天好累啊", "在干嘛", "番茄炒蛋先放啥"]) {
+      const b = make("button", "", t); b.type = "button"; b.onclick = () => say(t);
+      tries.append(b);
+    }
+    log.append(tries);
+  }
+  toEnd();
+}
+function drawNotes() {
+  $("none").hidden = chat.notes.length > 0;
+  $("notes").replaceChildren(...chat.notes.map((n, i) => {
+    const li = make("li"), b = make("button", "", "忘掉");
+    b.type = "button"; b.setAttribute("aria-label", `忘掉：${n}`);
+    b.onclick = () => { chat.notes = chat.notes.filter((_, j) => j !== i); chat.notesAt = Date.now(); drawNotes(); keep(); };
+    li.append(make("span", "", n), b);
+    return li;
+  }));
+}
+function push(entry) {
+  const m = { id: newId(), at: Date.now(), ...entry };
+  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 160;
+  $("tries")?.remove(); $("again")?.remove();
+  chat.log.push(m);
+  if (chat.log.length > KEEP) chat.log = chat.log.slice(-KEEP);
+  add(m, true);
+  if (near || m.who === "me") toEnd();
+  return m;
+}
+const typing = (on) => { $("title").textContent = on ? "对方正在输入…" : "大肥鱼"; };
+
+// ------------------------------------------------------------------ answering
+let sample = null, loaded = null;
+let round = 0, ctl = null, wait = 0, firstWait = 0;
+
+function say(text) {
+  text = text.trim();
+  if (!text) return;
+  unsaved = false;
+  chat.plan = null; clearTimeout(planTimer);
+  push({ who: "me", text });
+  keep();
+  round++; ctl?.abort(); typing(false); // it sees the new message and starts over
+  firstWait = Date.now();
+  hold(1400);
+}
+// People send a thought in pieces, so it waits until nothing more is coming.
+function hold(ms) { clearTimeout(wait); wait = setTimeout(() => { wait = 0; answer(); }, ms); }
+
+async function answer() {
+  const mine = ++round, live = () => mine === round;
+  await loaded;
+  sample ??= await use("sample");
+  if (!live()) return;
+  if (!sample) return failed({ code: "not_granted" }, "这里连不上 Claude，大肥鱼没法回话。在 claude.ai 里打开这个页面再试。");
+  ctl = new AbortController();
+  const began = Date.now(), notes = chat.notes;
+  const look = setTimeout(() => live() && typing(true), 400 + Math.random() * 700);
+  let reply;
+  try {
+    const turns = [{ role: "user", content: systemPrompt(settings, notes) }, ...toTurns(chat.log)];
+    reply = parseReply(await sample.json(turns, { cache: false, signal: ctl.signal }));
+  } catch (e) {
+    clearTimeout(look);
+    if (!live() || e?.code === "cancelled") return;
+    if (e?.code !== "invalid_json") return failed(e);
+    reply = parseReply(e.text ?? "");
+  }
+  if (!live()) return;
+  if (!reply.say.length) return failed({ code: "empty_completion" });
+  if (reply.remember.length || reply.forget.length) {
+    chat.notes = updateNotes(notes, reply); chat.notesAt = Date.now(); drawNotes();
+  }
+  typing(true);
+  let spare = Date.now() - began; // time already spent "typing" the first bubble
+  for (const [i, text] of reply.say.entries()) {
+    await sleep(Math.max(0, typingMs(text) - spare));
+    if (!live()) return;
+    spare = 0;
+    const last = i === reply.say.length - 1;
+    const m = push({ who: "fish", text, ...(last && reply.later && { plan: reply.later }) });
+    if (last) {
+      const at = followUpAt(reply.later);
+      chat.plan = at && { at, say: reply.later.say, after: m.id };
+      armPlan();
+    }
+    keep();
+  }
+  typing(false);
+}
+
+const WHY = {
+  not_granted: "你还没允许这个页面用 Claude。刷新页面再发一条，弹出来的时候选允许。",
+  rate_limited: "发得太快了，等一会儿再试。",
+  session_expired: "登录过期了，重新登录 Claude 再来。",
+  sampling_disabled: "这个账号现在用不了 Claude，大肥鱼没法回话。",
+  refused: "这句它接不了，换个说法试试。",
+};
+function failed(e, text) {
+  typing(false);
+  const why = text ?? (e?.reason === "usage_limit" ? "你的 Claude 用量到上限了，晚点再聊。" : WHY[e?.code] ?? "大肥鱼没回上。");
+  again(why, !["not_granted", "sampling_disabled", "refused"].includes(e?.code));
+}
+function again(why, retry) {
+  $("again")?.remove();
+  const p = make("p", "sys", why); p.id = "again";
+  if (retry) {
+    const b = make("button", "", "再叫它一声"); b.type = "button";
+    b.onclick = () => { p.remove(); answer(); };
+    p.append(b);
+  }
+  log.append(p); toEnd();
+}
+
+// The line it planned to send if nobody answered.
+let planTimer = 0;
+function armPlan() {
+  clearTimeout(planTimer);
+  const p = chat.plan;
+  if (!p || chat.log.at(-1)?.id !== p.after) return;
+  planTimer = setTimeout(() => {
+    if (chat.log.at(-1)?.id !== p.after) return;
+    chat.plan = null;
+    push({ id: `later-${p.after}`, who: "fish", text: p.say, later: true, at: Math.min(p.at, Date.now()) });
+    keep();
+  }, Math.max(0, p.at - Date.now()));
+}
+
+// ------------------------------------------------------------------- controls
+const draft = $("draft");
+const fit = () => { draft.style.height = "auto"; draft.style.height = draft.scrollHeight + "px"; $("send").disabled = !draft.value.trim(); };
+draft.addEventListener("input", () => {
+  fit();
+  if (wait && Date.now() - firstWait < 9000) hold(2200); // still typing: let them finish
+});
+draft.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $("bar").requestSubmit(); }
+});
+$("bar").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!draft.value.trim()) return;
+  say(draft.value); draft.value = ""; fit(); draft.focus();
+});
+
+const FIELDS = ["persona", "callMe", "samples"];
+function takeSettings(s) {
+  for (const f of FIELDS) {
+    if (typeof s?.[f] === "string") settings[f] = s[f];
+    if (document.activeElement !== $(f)) $(f).value = settings[f];
+  }
+}
+let settingsTimer = 0;
+$("settings").addEventListener("submit", (e) => e.preventDefault());
+$("settings").addEventListener("input", (e) => {
+  if (!FIELDS.includes(e.target.id)) return;
+  settings[e.target.id] = e.target.value;
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(() => { settingsTimer = 0; prefsFile?.save(); }, 600);
+});
+const flash = (b, text) => { const was = b.dataset.was ??= b.textContent; b.textContent = text; clearTimeout(b.t); b.t = setTimeout(() => { b.textContent = was; b.armed = false; }, 3500); };
+$("copy").onclick = async (e) => {
+  const b = e.currentTarget;
+  try { await navigator.clipboard.writeText(settingsToText(settings)); flash(b, "已复制，贴进 persona.txt"); }
+  catch { flash(b, "没复制上，再点一次"); }
+};
+$("wipe").onclick = (e) => {
+  const b = e.currentTarget;
+  if (!b.armed) { flash(b, "再点一次就清空"); b.armed = true; return; }
+  round++; ctl?.abort(); clearTimeout(wait); wait = 0; clearTimeout(planTimer); typing(false);
+  chat = { ...chat, log: [], plan: null, cleared: Date.now() };
+  unsaved = false; keep(); greet(); draw(); flash(b, "清空了"); b.armed = false;
+};
+const panel = $("panel");
+const show = (on) => { panel.classList.toggle("open", on); (on ? $("close") : $("open")).focus(); };
+$("open").onclick = () => show(true);
+$("close").onclick = () => show(false);
+addEventListener("keydown", (e) => { if (e.key === "Escape" && panel.classList.contains("open")) show(false); });
+
+function greet() {
+  if (chat.log.length) return;
+  const t = Date.now();
+  chat.log = OPENING.map((text, i) => ({ id: newId() + i, who: "fish", text, at: t + i }));
+  unsaved = true;
+}
+
+// ---------------------------------------------------------------------- start
+function start(d) {
+  takeSettings(d?.settings);
+  draft.value = d?.draft ?? ""; fit();
+  if (d?.open) panel.classList.add("open");
+  window.claude?.hot?.snapshot?.(() => ({ draft: draft.value, settings: { ...settings }, open: panel.classList.contains("open") }));
+  loaded = (async () => {
+    await openStore();
+    greet(); draw(); drawNotes(); armPlan();
+    if (chat.log.at(-1)?.who === "me" && !wait && !round) again("大肥鱼还没回这条。", true);
+  })();
+}
+if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

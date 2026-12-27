@@ -1,0 +1,16 @@
+{
+  "name": "dafeiyu",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "大肥鱼, a WeChat chat companion",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node wechat/main.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
+    "qrcode": "1.5.4"
+  }
+}
