@@ -1,13 +1,15 @@
 // Runs 大肥鱼 in WeChat: node wechat/main.js
 
+import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { settingsFromText } from "../brain.js";
 import { Bot, LoggedOut } from "./bot.js";
-import { checkAccess, makeClient, makeThinker } from "./claude.js";
+import { connectClaude, makeThinker } from "./claude.js";
 import { ILink, LOGIN_BASE } from "./ilink.js";
-import { login } from "./login.js";
+import { connectLocal, freeModel, makeLocalThinker } from "./local.js";
+import { login, openFile } from "./login.js";
 import { openStore, readText } from "./store.js";
 
 const HOME = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -35,31 +37,48 @@ function persona() {
   }
 }
 
+const SETTINGS = process.env.DAFEIYU_SETTINGS || path.join(HOME, "settings.json");
+
 function readSettings() {
-  const defaults = { model: "claude-opus-5-6", effort: "low", dailyBudget: 3 };
+  const defaults = { model: "", effort: "low", dailyBudget: 3 };
   try {
-    return { ...defaults, ...JSON.parse(readText(path.join(HOME, "settings.json"))) };
+    return { ...defaults, ...JSON.parse(readText(SETTINGS)) };
   } catch (e) {
     if (e.code !== "ENOENT") say(`settings.json could not be read, so the normal settings are used. (${e.message})`);
     return defaults;
   }
 }
 
-/** A Claude client that works, asking for a key if there is none yet. */
-async function connectClaude(store, model) {
-  // A saved key, or one from ANTHROPIC_API_KEY or `ant auth login`.
-  let client = makeClient(store.key());
-  let wrong = await checkAccess(client, model);
-  while (wrong) {
-    console.log(`\n${wrong}`);
-    console.log("Create a key at https://platform.claude.com/keys/api-keys and paste it here. It stays on this PC.");
-    const key = (await ask("Claude API key: ")).trim();
-    if (!key) continue;
-    client = makeClient(key);
-    wrong = await checkAccess(client, model);
-    if (!wrong) store.saveKey(key);
+/** Which brain? Asked once, then kept in settings.json. */
+async function chooseBrain(settings) {
+  const free = freeModel();
+  const choices = {
+    1: [free, `Free, on this PC. No account. Downloads ${free.endsWith("9b") ? "6.6" : "3.4"} GB once and needs a fairly good PC.`],
+    2: ["claude-haiku-5-5", "Claude Haiku, online. Should talk better. About $1 a month if you chat every day."],
+    3: ["claude-opus-5-6", "Claude Opus, online. Should talk best. About 1 to 3 US cents ($0.01 to $0.03) per answer."],
+  };
+  console.log("\nWhat should 大肥鱼 think with?\n");
+  for (const [n, [, text]] of Object.entries(choices)) console.log(`  ${n}  ${text}`);
+  console.log("\n2 and 3 need a Claude API account, which is paid separately from a Claude plan.");
+  for (;;) {
+    const model = choices[(await ask("Type 1, 2 or 3 and press Enter: ")).trim()]?.[0];
+    if (!model) continue;
+    fs.writeFileSync(SETTINGS, JSON.stringify({ ...settings, model }, null, 2) + "\n");
+    console.log(`To change this later, edit "model" in settings.json.`);
+    return model;
   }
-  return client;
+}
+
+/** Get the chosen brain ready. Any name that is not Claude's is a model in Ollama. */
+async function connectBrain(store) {
+  const settings = readSettings();
+  const model = settings.model || (await chooseBrain(settings));
+  if (model.startsWith("claude-")) {
+    const client = await connectClaude(model, { ask, keys: { get: store.key, save: store.saveKey } });
+    return makeThinker({ client, model, effort: settings.effort });
+  }
+  await connectLocal(model, { ask, open: openFile });
+  return makeLocalThinker({ model });
 }
 
 /** Keep offering codes until one is scanned. */
@@ -81,10 +100,9 @@ async function main() {
     console.log("This needs Node.js 20 or newer: https://nodejs.org");
     process.exit(1);
   }
-  const { model, effort, dailyBudget } = readSettings();
   const store = openStore(DATA);
-  const client = await connectClaude(store, model);
-  const think = makeThinker({ client, model, effort });
+  const think = await connectBrain(store);
+  const { dailyBudget } = readSettings();
 
   const stop = new AbortController();
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => stop.abort());

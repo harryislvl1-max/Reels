@@ -1,10 +1,10 @@
 // The conversation: collects what the person sends, waits until they are done,
-// asks Claude, and sends the answer back bubble by bubble, the way a person would.
+// asks its brain, and sends the answer back bubble by bubble, the way a person would.
 
 import { randomUUID } from "node:crypto";
 import { followUpAt, typingMs, updateNotes } from "../brain.js";
-import { ClaudeTrouble } from "./claude.js";
 import { WeChatError, readMessage } from "./ilink.js";
+import { Trouble } from "./trouble.js";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -28,12 +28,15 @@ const sleep = (ms, signal) =>
     signal?.addEventListener("abort", cut, { once: true });
   });
 
+/** 0.0135 as "1.4 US cents", 2.5 as "$2.50", nothing for nothing. */
+const money = (dollars) => (dollars >= 1 ? `$${dollars.toFixed(2)}` : `${(dollars * 100).toFixed(1)} US cents`);
+
 const today = () => new Date().toLocaleDateString("sv"); // 2026-12-27, local time
 
 export class Bot {
   /**
    * @param link      an ILink
-   * @param think     from makeThinker
+   * @param think     from makeThinker or makeLocalThinker
    * @param store     from openStore: {state, log, save(), append(entry)}
    * @param settings  () => the current persona settings
    * @param owner     WeChat id of the person who scanned; nobody else gets answers
@@ -158,7 +161,7 @@ export class Bot {
       this.store.save();
       signal.throwIfAborted();
       if (!reply?.say.length) {
-        this.say(`Claude gave no answer (${stopped ?? "empty"}).`);
+        this.say(`No answer came back (${stopped ?? "empty"}).`);
         return await this.deliver(["这个我接不上 换个话题"], signal);
       }
 
@@ -170,7 +173,8 @@ export class Bot {
       state.plan = at ? { at, say: reply.later.say } : null;
       this.store.save();
       this.armFollowUp();
-      this.say(`${sent} sent. Today: ${state.spent.replies} answers, about $${state.spent.dollars.toFixed(2)}.`);
+      const { replies, dollars } = state.spent;
+      this.say(`${sent} sent. Today: ${replies} answers${dollars ? `, about ${money(dollars)}` : ""}.`);
     } finally {
       stopTyping();
     }
@@ -179,7 +183,7 @@ export class Bot {
   /** Send bubbles one at a time, typing in between. Returns how many went out. */
   async deliver(bubbles, signal, { began = 0, plan, later } = {}) {
     let queue = Date.now() < this.quietUntil ? [bubbles.join("\n")] : [...bubbles];
-    let spare = began && Date.now() - began; // waiting for Claude already looked like typing
+    let spare = began && Date.now() - began; // waiting for the answer already looked like typing
     let sent = 0;
     let held = 0;
     while (queue.length) {
@@ -296,12 +300,12 @@ export class Bot {
 
   /** An answer failed. Tell the owner here, and once in WeChat, so silence is explained. */
   async trouble(e) {
-    this.say(e instanceof ClaudeTrouble ? e.message : `Could not get an answer from Claude: ${e.message}`);
+    this.say(e instanceof Trouble ? e.message : `Could not get an answer: ${e.message}`);
     if (Date.now() - this.warnedAt < 30 * MIN * this.pace) return;
     this.warnedAt = Date.now();
     const { state } = this.store;
     await this.link
-      .sendText(state.person, "（大肥鱼连不上 Claude 了，去电脑的窗口里看看原因）", state.contextToken)
+      .sendText(state.person, "（大肥鱼掉线了，去电脑的窗口里看看原因）", state.contextToken)
       .catch(() => {});
   }
 }

@@ -302,7 +302,7 @@ function draw() {
   for (const m of chat.log) add(m);
   if (!chat.log.some((m) => m.who === "me")) {
     const tries = make("div"); tries.id = "tries";
-    for (const t of ["今天好累啊", "在干嘛", "番茄炒蛋先放啥"]) {
+    for (const t of ["刚被我妈骂了", "晚上吃啥好", "无聊死了"]) {
       const b = make("button", "", t); b.type = "button"; b.onclick = () => say(t);
       tries.append(b);
     }
@@ -361,7 +361,7 @@ async function answer() {
   const look = setTimeout(() => live() && typing(true), 400 + Math.random() * 700);
   let reply;
   try {
-    const turns = [{ role: "user", content: systemPrompt(settings, notes) }, ...toTurns(chat.log)];
+    const turns = [{ role: "user", content: systemPrompt(settings) }, ...toTurns(chat.log, { notes })];
     reply = parseReply(await sample.json(turns, { cache: false, signal: ctl.signal }));
   } catch (e) {
     clearTimeout(look);

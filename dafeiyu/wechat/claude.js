@@ -2,6 +2,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { REPLY_SCHEMA, parseReply, systemPrompt, toTurns } from "../brain.js";
+import { Trouble } from "./trouble.js";
 
 // The personality and the older messages stay the same from call to call, so Claude
 // can reuse them at a twentieth of the price. For an hour rather than the usual five
@@ -12,6 +13,7 @@ const CACHE = { type: "ephemeral", ttl: "1h" };
 const PRICES = {
   "claude-opus-5-6": [4, 20, 0.2, 8],
   "claude-sonnet-5-6": [2, 10, 0.1, 4],
+  "claude-haiku-5-5": [0.1, 0.5, 0.01, 0.2],
 };
 
 /** What a call cost in dollars, or 0 for a model that is not in the list. */
@@ -26,10 +28,24 @@ export function costOf(model, u = {}) {
   );
 }
 
-/** A failure that asking again will not fix, with something to tell the owner. */
-export class ClaudeTrouble extends Error {}
+const makeClient = (apiKey) => new Anthropic({ ...(apiKey && { apiKey }), maxRetries: 4, timeout: 90_000 });
 
-export const makeClient = (apiKey) => new Anthropic({ ...(apiKey && { apiKey }), maxRetries: 4, timeout: 90_000 });
+/** A client that works, asking for a key if there is none yet. `keys` is {get, save}. */
+export async function connectClaude(model, { ask, keys, print = console.log }) {
+  // A saved key, or one from ANTHROPIC_API_KEY or `ant auth login`.
+  let client = makeClient(keys.get());
+  let wrong = await checkAccess(client, model);
+  while (wrong) {
+    print(`\n${wrong}`);
+    print("Create a key at https://platform.claude.com/keys/api-keys and paste it here. It stays on this PC.");
+    const key = (await ask("Claude API key: ")).trim();
+    if (!key) continue;
+    client = makeClient(key);
+    wrong = await checkAccess(client, model);
+    if (!wrong) keys.save(key);
+  }
+  return client;
+}
 
 /** Is this key accepted? Free. Returns "" or what is wrong. */
 export async function checkAccess(client, model) {
@@ -73,18 +89,18 @@ export function makeThinker({ client, model, effort }) {
           model,
           max_tokens: 16_000,
           cache_control: CACHE,
-          system: [{ type: "text", text: systemPrompt(settings, notes), cache_control: CACHE }],
-          messages: toTurns(log),
+          system: [{ type: "text", text: systemPrompt(settings), cache_control: CACHE }],
+          messages: toTurns(log, { notes }),
           output_config: { effort, format: { type: "json_schema", schema: REPLY_SCHEMA } },
           // If a safety check stops this model, a second one tries before giving up.
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
+          // Haiku has no such second.
+          ...(!model.includes("haiku") && { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" }),
         },
         { signal },
       );
     } catch (e) {
       const why = explain(e, model);
-      if (why) throw new ClaudeTrouble(why);
+      if (why) throw new Trouble(why);
       throw e;
     }
     const cost = costOf(model, response.usage);

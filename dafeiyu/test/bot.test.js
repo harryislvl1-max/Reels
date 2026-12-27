@@ -4,9 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Bot, LoggedOut } from "../wechat/bot.js";
-import { ClaudeTrouble } from "../wechat/claude.js";
 import { ILink } from "../wechat/ilink.js";
 import { openStore, readText } from "../wechat/store.js";
+import { Trouble } from "../wechat/trouble.js";
 import { parseReply, toTurns } from "../brain.js";
 import { OWNER, fakeWeChat, sleep, until } from "./fakes.js";
 
@@ -19,7 +19,7 @@ async function setup(t, { answers = [], prepare, ...options } = {}) {
   const asked = [];
   const lines = [];
   const think = async ({ log, notes, signal }) => {
-    asked.push({ turns: toTurns(log), notes });
+    asked.push({ turns: toTurns(log, { notes }), notes });
     const a = answers.shift() ?? { say: ["嗯"] };
     if (a.ms) await sleep(a.ms);
     signal.throwIfAborted();
@@ -182,10 +182,10 @@ test("the daily limit stops it, with one line of explanation", async (t) => {
   assert.equal(s.asked.length, 1); assert.deepEqual(s.texts().slice(1), ["今天的额度聊完了", "明天再说"]);
 });
 
-test("trouble with Claude is explained once in WeChat", async (t) => {
-  const s = await setup(t, { answers: [new ClaudeTrouble("no credit"), new Error("offline"), { stopped: "refusal" }] });
+test("trouble with its brain is explained once in WeChat", async (t) => {
+  const s = await setup(t, { answers: [new Trouble("no credit"), new Error("offline"), { stopped: "refusal" }] });
   s.wechat.write("a"); await until(() => s.texts().length === 1); s.wechat.write("b"); await until(() => s.lines.some((l) => /offline/.test(l)));
-  assert.equal(s.texts().length, 1); assert.match(s.texts()[0], /连不上 Claude/); assert.ok(s.lines.includes("no credit"));
+  assert.equal(s.texts().length, 1); assert.match(s.texts()[0], /掉线/); assert.ok(s.lines.includes("no credit"));
   s.wechat.write("c"); await until(() => s.texts().length === 2); assert.equal(s.texts()[1], "这个我接不上 换个话题");
 });
 

@@ -1,4 +1,4 @@
-// Stand-ins for WeChat's bot service and for the Claude API.
+// Stand-ins for WeChat's bot service, the Claude API and Ollama.
 
 import http from "node:http";
 
@@ -8,8 +8,8 @@ const body = async (req) => {
   for await (const c of req) s += c;
   return s ? JSON.parse(s) : null;
 };
-const listen = async (handler) => {
-  const server = http.createServer(handler).listen(0, "127.0.0.1");
+const listen = async (handler, port = 0) => {
+  const server = http.createServer(handler).listen(port, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => (server.closeAllConnections(), server.close()) };
 };
@@ -121,6 +121,31 @@ export async function fakeClaude() {
     });
   });
   return Object.assign(c, server);
+}
+
+export async function fakeOllama({ models = [], port = 0 } = {}) {
+  const o = { models, asked: [], pulls: 0, broken: 0, answers: [] };
+  const server = await listen(async (req, res) => {
+    const data = await body(req);
+    const send = (v) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(v)));
+    if (req.url === "/api/tags") return send({ models: o.models.map((name) => ({ name })) });
+    if (req.url === "/api/pull") {
+      o.pulls++;
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      const part = (digest, completed, total) => res.write(JSON.stringify({ status: `pulling ${digest}`, digest, total, completed }) + "\n");
+      res.write('{"status":"pulling manifest"}\n{"status":"pulling a","dig'); await sleep(10); res.write('est":"a","total":900}\n');
+      part("a", 450, 900); part("b", 50, 100);
+      if (o.broken-- > 0) return res.end('{"error":"connection reset"}\n');
+      part("a", 900, 900); part("b", 100, 100);
+      o.models.push(data.model);
+      return res.end('{"status":"success"}');
+    }
+    o.asked.push(data);
+    const a = o.answers.shift() ?? { say: ["嗯"] };
+    if (a.ms) await sleep(a.ms);
+    send(a.error ? { error: a.error } : { message: { role: "assistant", content: typeof a === "string" ? a : JSON.stringify(a) }, done: true });
+  }, port);
+  return Object.assign(o, server);
 }
 
 export async function until(check, ms = 8000) {

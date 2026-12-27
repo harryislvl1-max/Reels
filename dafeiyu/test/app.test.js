@@ -6,12 +6,33 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { fakeClaude, fakeWeChat, until } from "./fakes.js";
+import { fakeClaude, fakeOllama, fakeWeChat, until } from "./fakes.js";
+
+test("the free brain, from choosing it to the first answer", async (t) => {
+  const wechat = await fakeWeChat(), free = await fakeOllama();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fish-")), settings = path.join(dir, "settings.json");
+  fs.writeFileSync(settings, '{"model": "", "dailyBudget": 3}');
+  const port = Number(new URL(free.url).port); free.close(); // installed, but not started yet
+  const p = spawn(process.execPath, [new URL("../wechat/main.js", import.meta.url).pathname], { env: { PATH: process.env.PATH, HOME: dir, DAFEIYU_DATA: path.join(dir, "data"), DAFEIYU_SETTINGS: settings, DAFEIYU_WECHAT: wechat.url, DAFEIYU_OLLAMA: free.url } });
+  p.out = ""; p.stdout.on("data", (d) => (p.out += d)); p.stderr.on("data", (d) => (p.out += d));
+  let ollama; t.after(() => { p.kill("SIGKILL"); wechat.close(); ollama?.close(); });
+  const sees = (text) => until(() => p.out.includes(text)).catch(() => assert.fail(`never saw "${text}" in:\n${p.out}`));
+
+  await sees("What should 大肥鱼 think with?"); await sees("Type 1, 2 or 3"); p.stdin.write("9\n"); await until(() => p.out.split("Type 1, 2 or 3").length === 3);
+  p.stdin.write("1\n"); await sees("Press Enter when Ollama is running"); p.stdin.write("\n"); await sees("not answering yet");
+  ollama = await fakeOllama({ port }); p.stdin.write("\n");
+  await sees("Downloaded."); await sees("Scan this with WeChat");
+  const { model, dailyBudget } = JSON.parse(fs.readFileSync(settings, "utf8")); assert.match(model, /^qwen3\.5:/); assert.equal(dailyBudget, 3);
+  wechat.qr.push({ status: "confirmed", bot_token: "tok", ilink_bot_id: "bot", baseurl: wechat.url, ilink_user_id: "owner@im.wechat" }); await sees("is awake");
+  ollama.answers.push({ say: ["咋了"] }); wechat.write("今天好累啊"); await until(() => wechat.sent.length === 1);
+  assert.equal(wechat.sent[0].text, "咋了"); await sees("1 sent. Today: 1 answers.");
+  assert.ok(!/key/i.test(p.out.split("Type 1, 2 or 3").at(-1)), "never asks for a key");
+});
 
 test("key, scan, PIN, chat, stop, start again", async (t) => {
   const wechat = await fakeWeChat(), claude = await fakeClaude();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fish-"));
-  const env = { PATH: process.env.PATH, HOME: dir, DAFEIYU_DATA: path.join(dir, "data"), DAFEIYU_WECHAT: wechat.url, ANTHROPIC_BASE_URL: claude.url };
+  const env = { PATH: process.env.PATH, HOME: dir, DAFEIYU_DATA: path.join(dir, "data"), DAFEIYU_SETTINGS: path.join(dir, "settings.json"), DAFEIYU_WECHAT: wechat.url, ANTHROPIC_BASE_URL: claude.url };
   const running = [];
   t.after(() => { running.forEach((p) => p.kill("SIGKILL")); wechat.close(); claude.close(); });
   const start = () => {
@@ -23,6 +44,7 @@ test("key, scan, PIN, chat, stop, start again", async (t) => {
   const p = start();
   const sees = (text) => until(() => p.out.includes(text)).catch(() => assert.fail(`never saw "${text}" in:\n${p.out}`));
 
+  await sees("Type 1, 2 or 3"); p.stdin.write("3\n");
   await sees("needs a Claude API key"); await sees("Claude API key: ");
   p.stdin.write("sk-wrong\n"); await sees("did not accept");
   p.stdin.write("sk-good\n");
@@ -43,7 +65,7 @@ test("key, scan, PIN, chat, stop, start again", async (t) => {
   await until(() => wechat.sent.length === 1);
   assert.equal(wechat.sent[0].text, "咋了");
   assert.equal(wechat.requests.findLast((r) => r.path === "sendmessage").headers.authorization, "Bearer tok");
-  await sees("1 sent. Today: 1 answers");
+  await sees("1 sent. Today: 1 answers, about 0.9 US cents.");
   assert.ok(!p.out.includes("今天好累啊") && !p.out.includes("sk-good\n\n"), "the window does not show the chat");
 
   p.kill("SIGINT");

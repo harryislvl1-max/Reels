@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Anthropic from "@anthropic-ai/sdk";
-import { ClaudeTrouble, checkAccess, costOf, makeThinker } from "../wechat/claude.js";
+import { checkAccess, costOf, makeThinker } from "../wechat/claude.js";
+import { Trouble } from "../wechat/trouble.js";
 import { fakeClaude, sleep } from "./fakes.js";
 
 const MODEL = "claude-opus-5-6";
@@ -26,7 +27,7 @@ test("asks with the persona, the notes and the chat, and reads the answer", asyn
   assert.match(headers["anthropic-beta"], /server-side-fallback-2026-07-01/);
   assert.equal(body.output_config.effort, "low");
   assert.equal(body.output_config.format.type, "json_schema");
-  assert.ok(body.system[0].text.includes("凶") && body.system[0].text.includes("1. 养猫"));
+  assert.ok(body.system[0].text.includes("凶") && body.messages.at(-1).content.includes("1. 养猫"));
   assert.equal(body.messages.at(-1).role, "user");
   for (const gone of ["temperature", "top_p", "thinking", "tool_choice", "betas"]) assert.ok(!(gone in body), gone);
 });
@@ -42,7 +43,7 @@ test("an answer cut short is not used", async (t) => {
 test("says what is wrong when the owner has to do something", async (t) => {
   const { claude, client, think } = await setup(t);
   claude.answers.push({ status: 400, type: "invalid_request_error", error: "Your credit balance is too low to access the Anthropic API" });
-  await assert.rejects(think(chat), (e) => e instanceof ClaudeTrouble && /out of credit/.test(e.message));
+  await assert.rejects(think(chat), (e) => e instanceof Trouble && /out of credit/.test(e.message));
   assert.equal(await checkAccess(client, MODEL), "");
   const bad = await setup(t, "sk-bad");
   assert.match(await checkAccess(bad.client, MODEL), /did not accept/);
@@ -57,8 +58,15 @@ test("passing trouble is retried, an interruption is not", async (t) => {
   const stop = new AbortController();
   const asking = think({ ...chat, signal: stop.signal });
   await sleep(100); stop.abort();
-  await assert.rejects(asking, (e) => !(e instanceof ClaudeTrouble));
+  await assert.rejects(asking, (e) => !(e instanceof Trouble));
   assert.equal(claude.requests.length, 3);
+});
+
+test("Haiku is asked without a second model, which it does not have", async (t) => {
+  const { claude, client } = await setup(t);
+  const { cost } = await makeThinker({ client, model: "claude-haiku-5-5", effort: "low" })(chat);
+  assert.ok(!("fallbacks" in claude.requests[0].body) && !claude.requests[0].headers["anthropic-beta"]);
+  assert.ok(cost > 0 && cost < 0.001, `${cost}`);
 });
 
 test("unknown models cost nothing rather than a wrong number", () => assert.equal(costOf("other", { input_tokens: 5 }), 0));
