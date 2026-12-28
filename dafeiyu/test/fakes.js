@@ -1,6 +1,11 @@
-// Stand-ins for WeChat's bot service, the Claude API and Ollama.
+// Stand-ins for WeChat's bot service and official accounts, the Claude API and Ollama.
 
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const body = async (req) => {
@@ -146,6 +151,63 @@ export async function fakeOllama({ models = [], port = 0 } = {}) {
     send(a.error ? { error: a.error } : { message: { role: "assistant", content: typeof a === "string" ? a : JSON.stringify(a) }, done: true });
   }, port);
   return Object.assign(o, server);
+}
+
+/** WeChat's side of a test account: its interface, and the messages it delivers. */
+export async function fakeOfficial({ appId = "wx1", secret = "s1" } = {}) {
+  const w = { secret, tokens: 0, sent: [], typing: [], raw: [], replies: [], allowed: 0, nextId: 24000000000000001n };
+  const server = await listen(async (req, res) => {
+    const url = new URL(req.url, "http://x");
+    let raw = "";
+    for await (const c of req) raw += c;
+    const answer = (v) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(v)));
+    if (url.pathname === "/cgi-bin/token") {
+      if (url.searchParams.get("appid") !== appId) return answer({ errcode: 40013, errmsg: "invalid appid" });
+      if (url.searchParams.get("secret") !== w.secret) return answer({ errcode: 40125, errmsg: "invalid appsecret" });
+      return answer({ access_token: `T${++w.tokens}`, expires_in: 7200 });
+    }
+    if (url.searchParams.get("access_token") !== `T${w.tokens}`) return answer({ errcode: 40001, errmsg: "invalid credential" });
+    const data = JSON.parse(raw);
+    if (url.pathname.endsWith("/typing")) return w.typing.push(data.command), answer({ errcode: 0, errmsg: "ok" });
+    const how = w.replies.shift();
+    if (how === "cut") return req.socket.destroy();
+    if (how) return answer(how);
+    if (w.allowed <= 0) return answer({ errcode: 45047, errmsg: "out of response count limit" });
+    w.allowed--;
+    w.raw.push(raw);
+    w.sent.push({ to: data.touser, text: data.text.content });
+    answer({ errcode: 0, errmsg: "ok" });
+  });
+  /** Call the address the owner gave, signed with the Token, as WeChat does. */
+  w.call = (address, token, body, more = {}) => {
+    const q = { timestamp: "1766900000", nonce: "42", ...more };
+    q.signature ??= createHash("sha1").update([token, q.timestamp, q.nonce].sort().join("")).digest("hex");
+    return fetch(`${address}?${new URLSearchParams(q)}`, { method: body ? "POST" : "GET", body, headers: { "User-Agent": "Mozilla/4.0" } });
+  };
+  w.xml = (type, inner, id = w.nextId++) =>
+    `<xml><ToUserName><![CDATA[gh_1]]></ToUserName>\n<FromUserName><![CDATA[oMe]]></FromUserName>\n<CreateTime>${Math.floor(Date.now() / 1000)}</CreateTime>\n<MsgType><![CDATA[${type}]]></MsgType>\n${inner}\n${type === "event" ? "" : `<MsgId>${id}</MsgId>`}\n</xml>`;
+  w.say = async (address, token, text) => ((w.allowed = 5), w.call(address, token, w.xml("text", `<Content><![CDATA[${text}]]></Content>`)));
+  w.follow = async (address, token) => ((w.allowed = 3), w.call(address, token, w.xml("event", "<Event><![CDATA[subscribe]]></Event>\n<EventKey><![CDATA[]]></EventKey>")));
+  return Object.assign(w, server);
+}
+
+const PYTHON = process.env.PYTHON || "python3";
+export const hasFlask = spawnSync(PYTHON, ["-c", "import flask"]).status === 0;
+
+/** Run mailbox code the way PythonAnywhere does, from a folder with flask_app.py. */
+export async function runMailbox(code, port, dir = fs.mkdtempSync(path.join(os.tmpdir(), "box-"))) {
+  fs.writeFileSync(path.join(dir, "flask_app.py"), code);
+  const p = spawn(PYTHON, ["-m", "flask", "--app", "flask_app", "run", "--port", String(port)], { cwd: dir, stdio: ["ignore", "ignore", "pipe"] });
+  let out = "";
+  p.stderr.on("data", (d) => (out += d));
+  await until(() => out.includes("Running on") || p.exitCode !== null);
+  if (p.exitCode !== null) throw new Error(out);
+  return { dir, url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => (p.on("exit", r), p.kill())) };
+}
+export async function freePort() {
+  const s = await listen(() => {});
+  s.close();
+  return Number(new URL(s.url).port);
 }
 
 export async function until(check, ms = 8000) {

@@ -4,17 +4,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { settingsFromText } from "../brain.js";
+import { OPENING, settingsFromText } from "../brain.js";
 import { Bot, LoggedOut } from "./bot.js";
 import { connectClaude, makeThinker } from "./claude.js";
 import { ILink, LOGIN_BASE } from "./ilink.js";
 import { connectLocal, freeModel, makeLocalThinker } from "./local.js";
-import { login, openFile } from "./login.js";
+import { copyText, login, openFile } from "./login.js";
+import { setUpTestAccount } from "./setup.js";
 import { openStore, readText } from "./store.js";
+import { API, TestAccount } from "./testaccount.js";
 
 const HOME = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DATA = process.env.DAFEIYU_DATA || path.join(HOME, "data");
-const WECHAT = process.env.DAFEIYU_WECHAT || LOGIN_BASE; // tests point these somewhere else
+// Tests point these somewhere else.
+const WECHAT = process.env.DAFEIYU_WECHAT || LOGIN_BASE;
+const WECHAT_API = process.env.DAFEIYU_WECHAT_API || API;
+const MAILBOX = process.env.DAFEIYU_MAILBOX;
 const time = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const say = (text) => console.log(`${time()}  ${text}`);
 
@@ -81,8 +86,33 @@ async function connectBrain(store) {
   return makeLocalThinker({ model });
 }
 
+/** Which way into WeChat? Then get it ready. `known` is the way it was before. */
+async function connectWeChat(store, known) {
+  let way = known;
+  if (!way) {
+    console.log("\nHow should 大肥鱼 get into your WeChat?\n");
+    console.log("  1  ClawBot. The quickest way, if WeChat lists it under 我 > 设置 > 插件.");
+    console.log("  2  A free test account from WeChat. Works without ClawBot. Some copying and pasting, once.\n");
+    while (!way) way = { 1: "clawbot", 2: "test" }[(await ask("Type 1 or 2 and press Enter: ")).trim()];
+  }
+  if (way === "clawbot") {
+    store.saveAccount(await scanClawBot());
+    return say("Connected. Write something to ClawBot in WeChat to begin.");
+  }
+  const { account, greeted } = await setUpTestAccount({
+    dir: DATA,
+    ask,
+    open: openFile,
+    copy: copyText,
+    api: WECHAT_API,
+    ...(MAILBOX && { mailboxFor: () => MAILBOX }),
+  });
+  store.saveAccount(account);
+  if (greeted && !store.log.length) OPENING.forEach((text, i) => store.append({ who: "fish", text, at: Date.now() + i }));
+}
+
 /** Keep offering codes until one is scanned. */
-async function connectWeChat() {
+async function scanClawBot() {
   for (;;) {
     try {
       const account = await login({ dir: DATA, ask, base: WECHAT });
@@ -101,21 +131,19 @@ async function main() {
     process.exit(1);
   }
   const store = openStore(DATA);
+  // WeChat first: no need to download gigabytes if that does not work out.
+  if (!store.account()) await connectWeChat(store);
   const think = await connectBrain(store);
   const { dailyBudget } = readSettings();
 
   const stop = new AbortController();
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => stop.abort());
 
-  let account = store.account();
   while (!stop.signal.aborted) {
-    if (!account) {
-      account = await connectWeChat();
-      store.saveAccount(account);
-      say("Connected. Write something to ClawBot in WeChat to begin.");
-    }
+    const account = store.account();
+    const isTest = account.type === "test";
     const bot = new Bot({
-      link: new ILink(account),
+      link: isTest ? new TestAccount(account, { api: WECHAT_API, save: store.updateAccount }) : new ILink(account),
       think,
       store,
       settings: persona,
@@ -128,8 +156,8 @@ async function main() {
       await bot.run(stop.signal);
     } catch (e) {
       if (!(e instanceof LoggedOut)) throw e;
-      say("WeChat ended the login. Please scan again.");
-      account = null;
+      say("WeChat ended the connection. It has to be set up again.");
+      await connectWeChat(store, isTest ? "test" : "clawbot");
     }
   }
   say("大肥鱼 is asleep.");

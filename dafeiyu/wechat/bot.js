@@ -3,14 +3,13 @@
 
 import { randomUUID } from "node:crypto";
 import { followUpAt, typingMs, updateNotes } from "../brain.js";
-import { WeChatError, readMessage } from "./ilink.js";
-import { Trouble } from "./trouble.js";
+import { Trouble, WeChatError } from "./trouble.js";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const SEEN = 300; // message ids kept, to ignore anything WeChat delivers twice
 
-/** Thrown out of run() when WeChat wants a new QR scan. */
+/** Thrown out of run() when the connection to WeChat has to be set up again. */
 export class LoggedOut extends Error {}
 
 const sleep = (ms, signal) =>
@@ -35,11 +34,11 @@ const today = () => new Date().toLocaleDateString("sv"); // 2026-12-27, local ti
 
 export class Bot {
   /**
-   * @param link      an ILink
+   * @param link      an ILink or a TestAccount: how messages come and go
    * @param think     from makeThinker or makeLocalThinker
    * @param store     from openStore: {state, log, save(), append(entry)}
    * @param settings  () => the current persona settings
-   * @param owner     WeChat id of the person who scanned; nobody else gets answers
+   * @param owner     WeChat id of the owner; nobody else gets answers
    * @param say       prints a line for the owner
    * @param pace      1 is human speed; tests use less
    */
@@ -104,22 +103,21 @@ export class Bot {
   /** Put one WeChat message in the log. Returns false for anything not worth answering. */
   receive(m) {
     const { state } = this.store;
-    if (m.message_type === 2 || (this.owner && m.from_user_id !== this.owner)) return false;
-    if (m.message_id) {
-      if (state.seen.includes(m.message_id)) return false;
-      state.seen = [...state.seen, m.message_id].slice(-SEEN);
+    if (this.owner && m.from !== this.owner) return false;
+    if (m.id) {
+      if (state.seen.includes(m.id)) return false;
+      state.seen = [...state.seen, m.id].slice(-SEEN);
     }
-    state.person = m.from_user_id;
-    if (m.context_token) state.contextToken = m.context_token;
-    const text = readMessage(m);
-    if (!text) return false;
+    state.person = m.from;
+    if (m.reply) state.contextToken = m.reply;
+    if (!m.text) return false;
 
     // WeChat's clock and this PC's can differ, but the order must stay right.
     const now = Date.now();
-    const at = Math.max(Math.min(m.create_time_ms || now, now), this.store.log.at(-1)?.at ?? 0, this.sendingAt + 1);
+    const at = Math.max(Math.min(m.at || now, now), this.store.log.at(-1)?.at ?? 0, this.sendingAt + 1);
     state.heardAt = at;
     state.plan = null;
-    this.store.append({ who: "me", text, at });
+    this.store.append({ who: "me", text: m.text, at });
     return true;
   }
 
@@ -173,6 +171,7 @@ export class Bot {
       state.plan = at ? { at, say: reply.later.say } : null;
       this.store.save();
       this.armFollowUp();
+      await this.remind(signal);
       const { replies, dollars } = state.spent;
       this.say(`${sent} sent. Today: ${replies} answers${dollars ? `, about ${money(dollars)}` : ""}.`);
     } finally {
@@ -182,7 +181,9 @@ export class Bot {
 
   /** Send bubbles one at a time, typing in between. Returns how many went out. */
   async deliver(bubbles, signal, { began = 0, plan, later } = {}) {
-    let queue = Date.now() < this.quietUntil ? [bubbles.join("\n")] : [...bubbles];
+    const most = this.link.most ?? bubbles.length;
+    let queue = bubbles.length > most ? [...bubbles.slice(0, most - 1), bubbles.slice(most - 1).join(" ")] : [...bubbles];
+    if (Date.now() < this.quietUntil) queue = [bubbles.join("\n")];
     let spare = began && Date.now() - began; // waiting for the answer already looked like typing
     let sent = 0;
     let held = 0;
@@ -245,27 +246,25 @@ export class Bot {
     }
   }
 
+  /** Pass on what the link wants its owner to do now and then. */
+  async remind(signal) {
+    const note = this.link.reminder?.();
+    if (note && (await this.send(note, signal)) === "sent") this.link.reminded();
+  }
+
   /** Shows 对方正在输入 until the returned function is called. */
   showTyping(signal) {
     const { state } = this.store;
     let on = true;
-    // Only decoration: whatever goes wrong here must never stop an answer.
-    const show = async (yes) => {
-      try {
-        this.ticket ||= await this.link.typingTicket(state.person, state.contextToken);
-        if (this.ticket && on === yes) await this.link.sendTyping(state.person, this.ticket, yes);
-      } catch {
-        this.ticket = "";
-      }
-    };
-    show(true);
-    const again = setInterval(() => show(true), 5_000 * this.pace); // it fades by itself
-    this.typeAgain = () => show(true); // and a new message clears it
+    const show = () => this.link.typing(state.person, on, state.contextToken);
+    show();
+    const again = setInterval(show, 5_000 * this.pace); // it fades by itself
+    this.typeAgain = () => on && show(); // and a new message clears it
     const stop = () => {
       if (!on) return;
       on = false;
       clearInterval(again);
-      show(false);
+      show();
     };
     signal.addEventListener("abort", stop, { once: true });
     return stop;

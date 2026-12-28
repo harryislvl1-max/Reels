@@ -7,9 +7,34 @@ There are two ways to talk to it, and both use the same personality (`brain.js`)
 - **Test page** (`index.html`): a WeChat-style chat on claude.ai. Nothing to install.
 - **WeChat** (`wechat/`): a program that runs on your PC and answers inside WeChat.
 
-## Pick what it thinks with
+## Start it
 
-The program asks this the first time it starts.
+1. **Install Node.js** (the LTS version) from https://nodejs.org.
+2. **Double-click `start-windows.bat`.** On a Mac, open Terminal in this folder and run `npm ci && npm start`.
+3. **Pick how it gets into WeChat**, 1 or 2. See below.
+4. **Pick what it thinks with**, 1, 2 or 3. See below.
+
+Then write to it in WeChat. Leave the window open: closing it, or Ctrl+C, puts 大肥鱼 to sleep.
+
+### How it gets into WeChat
+
+**1. ClawBot** is WeChat's own plugin for connecting an AI, and the quickest way: scan one QR code. On your phone, look under 我 (Me) > 设置 (Settings) > 插件 (Plugins). It is reported to exist only for accounts registered in mainland China (+86) or Hong Kong, with WeChat 8.0.70 or newer.
+
+**2. A test account** (接口测试号) is for everyone else. WeChat gives one, free, to anyone who wants to try out an official account. The program takes you through it step by step, once:
+
+1. Log in on WeChat's page and copy two codes.
+2. Make a free [PythonAnywhere](https://www.pythonanywhere.com) account and paste in a piece of text. This becomes a small mailbox: WeChat can't reach a PC at home, so it leaves your messages there and your PC picks them up.
+3. Give WeChat the address of the mailbox.
+4. Scan a QR code to add 大肥鱼 on your phone.
+
+Good to know about the test account:
+
+- WeChat chooses its name, usually yours followed by 接口测试号.
+- It may send five messages for each one of yours, within 48 hours.
+- Once a month, press "Run until 1 month from today" on PythonAnywhere's Web tab, or 大肥鱼 stops hearing you. It reminds you, and PythonAnywhere sends an email.
+- What you write while the PC is off waits in the mailbox for up to three days.
+
+### What it thinks with
 
 | | Cost | How it talks in Chinese | What you need |
 |---|---|---|---|
@@ -19,23 +44,11 @@ The program asks this the first time it starts.
 
 The costs are my estimates for 50 answers a day. The Claude API is billed separately from a Claude plan, but Max, Ultra and Team plans [include monthly credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) for it.
 
-With less than 16 GB of memory, choice 1 uses a smaller model that talks noticeably worse. With no graphics card it takes about 10 seconds to answer, and up to 30 after a long pause.
+- **Choice 1:** install Ollama when it asks, and the model downloads by itself. With less than 16 GB of memory it takes a smaller model that talks noticeably worse. With no graphics card it needs about 10 seconds for an answer, and up to 30 after a long pause.
+- **Choices 2 and 3:** paste a Claude API key when it asks. Create one at https://platform.claude.com/keys/api-keys. If you use Anthropic's command line tool, you can sign in with that instead:
+  `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`
 
 To change your mind later, edit `model` in `settings.json`: `claude-haiku-5-5`, `claude-opus-5-6`, or the name of any model in Ollama, such as `qwen3.5:9b`. Set it to `""` to be asked again.
-
-## Put it in WeChat
-
-1. **Check that your WeChat has ClawBot.** On your phone: 我 (Me) > 设置 (Settings) > 插件 (Plugins). WeChat has to be 8.0.70 or newer. ClawBot is WeChat's own plugin for connecting an AI. It is reported to work only for accounts registered in mainland China (+86) or Hong Kong. If it isn't there, the steps below can't work.
-2. **Install Node.js** (the LTS version) from https://nodejs.org.
-3. **Double-click `start-windows.bat`.** On a Mac, open Terminal in this folder and run `npm ci && npm start`.
-4. **Type 1, 2 or 3** to pick what it thinks with.
-   - For 1, install Ollama when it asks. The model then downloads by itself.
-   - For 2 or 3, paste a Claude API key when it asks. Create one at https://platform.claude.com/keys/api-keys. The key stays on your PC. If you use Anthropic's command line tool, you can sign in with that instead:
-     `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`
-5. **Scan the QR code** with WeChat and confirm. If your phone shows a number, type it into the window.
-6. **Write to ClawBot in WeChat.** You can give that contact the name 大肥鱼.
-
-Leave the window open. Closing it, or Ctrl+C, puts 大肥鱼 to sleep.
 
 ## Change how it talks
 
@@ -51,7 +64,7 @@ Or try things out on the test page first, then press 复制设定给微信版 th
 
 ## Limits
 
-- It can't write first once you've been silent for 24 hours. That is reported to be a WeChat rule for bots.
+- It can't write first once you've been silent for a day. WeChat stops bots from doing that.
 - It chats one to one, not in groups.
 - It can't see photos, videos or files. It reads voice messages when WeChat turns them into text.
 - Tencent can change or stop this connection at any time.
@@ -63,8 +76,8 @@ With Claude, the window shows what the day has cost so far. `dailyBudget` in `se
 
 ## Your chats
 
-Everything is kept in the `data` folder on your PC as plain text, including the WeChat login and the API key. Never share that folder. Messages always pass through WeChat. With the free model they go nowhere else. With Claude they also go to Anthropic, which keeps them for 30 days if you use Opus.
+Everything is kept in the `data` folder on your PC as plain text, including the WeChat login and the API key. Never share that folder. Messages always pass through WeChat, and with a test account through your mailbox on PythonAnywhere, which deletes them once your PC has them. With the free model they go nowhere else. With Claude they also go to Anthropic, which keeps them for 30 days if you use Opus.
 
 ## For developers
 
-`npm test` runs it all against a fake WeChat, a fake Claude and a fake Ollama. The calls in `wechat/ilink.js` follow Tencent's MIT-licensed plugin, `@tencent-weixin/openclaw-weixin` 2.4.10.
+`npm test` runs it all against a fake WeChat, a fake Claude and a fake Ollama. Tests of the mailbox need Python with Flask and are skipped without it; set `PYTHON` to choose which Python. The calls in `wechat/ilink.js` follow Tencent's MIT-licensed plugin, `@tencent-weixin/openclaw-weixin` 2.4.10.

@@ -17,6 +17,19 @@ export function openFile(file) {
   spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
 }
 
+/** Put text on the clipboard. Resolves to false where that does not work. */
+export function copyText(text) {
+  const [cmd, args] =
+    process.platform === "win32" ? ["clip", []] : process.platform === "darwin" ? ["pbcopy", []] : ["xclip", ["-selection", "clipboard"]];
+  return new Promise((done) => {
+    const p = spawn(cmd, args, { stdio: ["pipe", "ignore", "ignore"] });
+    p.on("error", () => done(false));
+    p.on("exit", (code) => done(code === 0));
+    p.stdin.on("error", () => {});
+    p.stdin.end(text);
+  });
+}
+
 /** Show the code in this window and, larger, in the browser. */
 async function showCode(link, dir, open) {
   const svg = await QRCode.toString(link, { type: "svg", margin: 2 });

@@ -77,6 +77,7 @@ export function openStore(dir) {
       fs.appendFileSync(files.log, JSON.stringify(entry) + "\n", { mode: 0o600 });
     },
     account: () => read(files.account),
+    updateAccount: (account) => write(files.account, account),
     saveAccount(account) {
       write(files.account, account);
       // A new login starts a new message queue.

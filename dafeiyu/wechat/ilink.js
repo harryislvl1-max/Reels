@@ -6,6 +6,7 @@
 // compare this file with the current release of that package.
 
 import { randomBytes, randomUUID } from "node:crypto";
+import { WeChatError } from "./trouble.js";
 
 export const LOGIN_BASE = "https://ilinkai.weixin.qq.com";
 const PROTOCOL = "2.4.10"; // the plugin release whose calls these are
@@ -18,23 +19,6 @@ const COMMON = {
   "iLink-App-ClientVersion": String((major << 16) | (minor << 8) | patch),
 };
 const BASE_INFO = { channel_version: PROTOCOL, bot_agent: BOT_AGENT };
-
-/** WeChat answered, but said no. `code` is its ret/errcode. */
-export class WeChatError extends Error {
-  constructor(what, code, message) {
-    super(`${what}: ${code} ${message ?? ""}`.trim());
-    this.code = code;
-    this.reason = message ?? "";
-  }
-  /** The login is no longer valid: scan again. */
-  get loggedOut() {
-    return this.code === -14;
-  }
-  /** Too many messages in a short time. The same code can also mean something else. */
-  get tooFast() {
-    return this.code === -2 && /limit|frequen|too (many|fast)|频繁|频率/i.test(this.reason);
-  }
-}
 
 // Message ids are 64-bit numbers, which JSON.parse would round to a wrong value.
 const parse = (raw) => JSON.parse(raw.replace(/"(message_id|msg_id|svr_id)"\s*:\s*(-?\d+)/g, '"$1":"$2"'));
@@ -76,8 +60,10 @@ async function call(base, path, { body, token, timeout, signal } = {}) {
 const timedOut = (e) => e?.name === "TimeoutError";
 const check = (what, r) => {
   const code = r.ret || r.errcode;
-  if (code) throw new WeChatError(what, code, r.errmsg);
-  return r;
+  if (!code) return r;
+  // -2 can mean "too many messages", but also "this conversation has expired".
+  const tooFast = code === -2 && /limit|frequen|too (many|fast)|频繁|频率/i.test(r.errmsg ?? "");
+  throw new WeChatError(what, code, r.errmsg, { loggedOut: code === -14, tooFast });
 };
 
 // --------------------------------------------------------------------- login
@@ -120,11 +106,17 @@ export class ILink {
     });
   }
 
-  /** Wait for new messages. `cursor` is what the last call returned, "" at first. */
+  /**
+   * Wait for new messages: {id, from, at, text, reply}. `cursor` is what the last
+   * call returned, "" at first. `reply` has to come back with every answer.
+   */
   async getUpdates(cursor, { signal, timeout = 35_000 } = {}) {
     try {
       const r = check("getupdates", await this.#post("getupdates", { get_updates_buf: cursor }, timeout, signal));
-      return { messages: r.msgs ?? [], cursor: r.get_updates_buf || cursor, timeout: r.longpolling_timeout_ms };
+      const messages = (r.msgs ?? [])
+        .filter((m) => m.message_type !== 2) // its own
+        .map((m) => ({ id: m.message_id, from: m.from_user_id, at: m.create_time_ms, text: readMessage(m), reply: m.context_token }));
+      return { messages, cursor: r.get_updates_buf || cursor, timeout: r.longpolling_timeout_ms };
     } catch (e) {
       if (timedOut(e)) return { messages: [], cursor }; // nobody wrote anything
       throw e;
@@ -145,16 +137,21 @@ export class ILink {
     check("sendmessage", await this.#post("sendmessage", { msg }, 15_000));
   }
 
-  /** The ticket that sendTyping needs, or "" if WeChat gives none. */
-  async typingTicket(userId, contextToken) {
-    const r = await this.#post("getconfig", { ilink_user_id: userId, context_token: contextToken }, 10_000);
-    return check("getconfig", r).typing_ticket ?? "";
-  }
-
-  /** Show or hide 对方正在输入. */
-  async sendTyping(userId, ticket, on) {
-    const body = { ilink_user_id: userId, typing_ticket: ticket, status: on ? 1 : 2 };
-    check("sendtyping", await this.#post("sendtyping", body, 10_000));
+  /** Show or hide 对方正在输入. Only decoration, so it never fails. */
+  async typing(to, on, contextToken) {
+    this.wanted = on;
+    if (!on && !this.ticket) return;
+    try {
+      this.ticket ||= check(
+        "getconfig",
+        await this.#post("getconfig", { ilink_user_id: to, context_token: contextToken }, 10_000),
+      ).typing_ticket;
+      if (!this.ticket || this.wanted !== on) return;
+      const body = { ilink_user_id: to, typing_ticket: this.ticket, status: on ? 1 : 2 };
+      check("sendtyping", await this.#post("sendtyping", body, 10_000));
+    } catch {
+      this.ticket = "";
+    }
   }
 
   async hello() {
@@ -166,7 +163,7 @@ export class ILink {
 }
 
 /** What a WeChat message says, as one line of chat, or "" if there is nothing in it. */
-export function readMessage(m) {
+function readMessage(m) {
   const parts = [];
   for (const item of m.item_list ?? []) {
     const quoted = item.ref_msg;

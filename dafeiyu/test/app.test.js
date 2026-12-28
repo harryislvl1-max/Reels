@@ -18,12 +18,12 @@ test("the free brain, from choosing it to the first answer", async (t) => {
   let ollama; t.after(() => { p.kill("SIGKILL"); wechat.close(); ollama?.close(); });
   const sees = (text) => until(() => p.out.includes(text)).catch(() => assert.fail(`never saw "${text}" in:\n${p.out}`));
 
+  await sees("Type 1 or 2"); p.stdin.write("1\n"); await sees("Scan this with WeChat");
+  wechat.qr.push({ status: "confirmed", bot_token: "tok", ilink_bot_id: "bot", baseurl: wechat.url, ilink_user_id: "owner@im.wechat" });
   await sees("What should 大肥鱼 think with?"); await sees("Type 1, 2 or 3"); p.stdin.write("9\n"); await until(() => p.out.split("Type 1, 2 or 3").length === 3);
   p.stdin.write("1\n"); await sees("Press Enter when Ollama is running"); p.stdin.write("\n"); await sees("not answering yet");
-  ollama = await fakeOllama({ port }); p.stdin.write("\n");
-  await sees("Downloaded."); await sees("Scan this with WeChat");
+  ollama = await fakeOllama({ port }); p.stdin.write("\n"); await sees("Downloaded."); await sees("is awake");
   const { model, dailyBudget } = JSON.parse(fs.readFileSync(settings, "utf8")); assert.match(model, /^qwen3\.5:/); assert.equal(dailyBudget, 3);
-  wechat.qr.push({ status: "confirmed", bot_token: "tok", ilink_bot_id: "bot", baseurl: wechat.url, ilink_user_id: "owner@im.wechat" }); await sees("is awake");
   ollama.answers.push({ say: ["咋了"] }); wechat.write("今天好累啊"); await until(() => wechat.sent.length === 1);
   assert.equal(wechat.sent[0].text, "咋了"); await sees("1 sent. Today: 1 answers.");
   assert.ok(!/key/i.test(p.out.split("Type 1, 2 or 3").at(-1)), "never asks for a key");
@@ -44,10 +44,7 @@ test("key, scan, PIN, chat, stop, start again", async (t) => {
   const p = start();
   const sees = (text) => until(() => p.out.includes(text)).catch(() => assert.fail(`never saw "${text}" in:\n${p.out}`));
 
-  await sees("Type 1, 2 or 3"); p.stdin.write("3\n");
-  await sees("needs a Claude API key"); await sees("Claude API key: ");
-  p.stdin.write("sk-wrong\n"); await sees("did not accept");
-  p.stdin.write("sk-good\n");
+  await sees("Type 1 or 2"); p.stdin.write("1\n");
   await sees("Scan this with WeChat");
   assert.match(fs.readFileSync(path.join(dir, "data", "scan-me.html"), "utf8"), /<svg/);
   wechat.qr.push({ status: "expired" });
@@ -58,7 +55,10 @@ test("key, scan, PIN, chat, stop, start again", async (t) => {
   wechat.qr.push({ status: "need_verifycode" }); await sees("did not match"); p.stdin.write("34\n");
   await until(() => wechat.pins.includes("34"));
   wechat.qr.push({ status: "confirmed", bot_token: "tok", ilink_bot_id: "bot", baseurl: wechat.url, ilink_user_id: "owner@im.wechat" });
-  await sees("is awake");
+  await sees("Type 1, 2 or 3"); p.stdin.write("3\n");
+  await sees("needs a Claude API key"); await sees("Claude API key: ");
+  p.stdin.write("sk-wrong\n"); await sees("did not accept");
+  p.stdin.write("sk-good\n"); await sees("is awake");
 
   claude.answers.push({ say: ["咋了"] });
   wechat.write("今天好累啊");
